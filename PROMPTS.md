@@ -1,6 +1,6 @@
 # Prompts used in development
 
-## Creating the chat page
+## Creating the chat page (UI, `/ui/index.htm`)
 
 ```text
 Create a HTML page with CSS styling on which you can chat with an agent. To load message history call GET /history, to add new message call POST /message. POST /message will also return the response from the agent
