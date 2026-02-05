@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import { runWithTools } from "@cloudflare/ai-utils";
+import { env } from "cloudflare:workers";
 
 /**
  * Welcome to Cloudflare Workers! This is your first Durable Objects application.
@@ -65,8 +67,33 @@ export default {
             } else if (request.method === 'POST' && url.pathname === '/message') {
                 const { message } = await request.json() as { message: string };
                 await chatSession.addMessage({ role: 'user', content: message});
-
-                const resp = 'ECHO: ' + message;
+                const resp = (await runWithTools(
+                    env.AI,
+                    "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+                    {
+                        messages: [
+                            {
+                                role: 'system',
+                                content: "You are an AI agent assitant. You are capable of answering questions regarding current weather in different locations. Answer user's question to the best of your ability using tools provided if needed."
+                            },
+                            ...(await chatSession.getHistory())
+                        ],
+                        tools: [
+                            {
+                                name: "getWeather",
+                                description: "Gets the weather for a certain location",
+                                parameters: {
+                                    type: "object",
+                                    properties: {
+                                        location: { type: "string", description: "the location" }
+                                    },
+                                    required: ["location"],
+                                },
+                                function: getWeather
+                            }
+                        ]
+                    }
+                )).response ?? "Unable to generate a response";
                 await chatSession.addMessage({ role: 'agent', content: resp});
 
                 return new Response(JSON.stringify({ response: resp }), { status: 200 });
@@ -77,7 +104,17 @@ export default {
     },
 } satisfies ExportedHandler<Env>;
 
-function indexHTML() {
+async function getWeather(location: string): Promise<any> {
+    let resp = await fetch(`http://api.openweathermap.org/geo/1.0/direct?q=${location}&limit=1&appid=${env.OPENWEATHER_API_KEY}`);
+    if (!resp.ok) throw new Error("Unable to locate");
+    const { lat, lon } = (await resp.json() as [{ lat: number, lon: number }])[0];
+
+    resp = await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${env.OPENWEATHER_API_KEY}`);
+    if (!resp.ok) throw new Error("Unable to get weather");
+    return await resp.json();
+}
+
+function indexHTML(): string {
     return `
         <!DOCTYPE html>
         <html lang="en">
